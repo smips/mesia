@@ -313,3 +313,26 @@ Three sections per session: done, exact next step, unresolved. One bullet per it
 - R0/R1 must ignore their low bit (2 KiB CHR banks), and R6/R7 their top two bits, when bank offsets are computed
 - PRG RAM at `$6000`–`$7FFF` and open bus for a disabled PRG RAM are not handled (not needed until the game uses them)
 - Add build and test scripts for every configuration through the `CMakePresets.json` presets, possibly as CMake workflow presets
+
+## 2026-11-29 (MMC3 bank offsets)
+
+**Done**
+- Documented the `$8000` fields (R0–R7 targets, PRG mode, CHR A12 inversion) and the offset tables in `mmc3.hpp`
+- Added `prgBankOffsets` (4 × 8 KiB windows) and `chrBankOffsets` (6 entries) to `Mmc3`, both zeroed in the constructor
+- `$8001` writes mask the bank value per register (`0xFE` for R0/R1, `0x3F` for R6/R7) through `get_bank_data_mask`
+- Wrote `set_prg_bank_offsets`, `set_chr_bank_offsets` and `update_bank_offsets` (nothing calls them yet)
+- Windows Debug builds clean
+
+**Next**
+- Change both offset arrays to `uint32_t` and add the ROM wrap masks (`& 0x1F` PRG, `& 0x7F` CHR), then call `update_bank_offsets` from the constructor and after `$8000`/`$8001` writes
+- Then write the synthetic PRG/CHR helper in `tests/core/mmc3_test.cpp` and the failing power-on test (`read_prg(0xE000)` returns 31, `read_prg(0xC000)` returns 30)
+
+**Unresolved**
+- Offsets are `uint16_t`, but PRG offsets reach `0x3E000` and CHR `0x1FC00`: `static_cast<uint16_t>(30 * 0x2000)` is `0xC000`, not `0x3C000`
+- `0x3F` keeps the register's bit width but not the ROM size: R6 = 37 gives offset `0x4A000`, past the 256 KiB PRG. Needs `& 0x1F` (bank count − 1); CHR needs `& 0x7F` (128 × 1 KiB)
+- R0/R1 offsets use `registers[i] * 0x800`, but R0/R1 hold 1 KiB bank numbers with the low bit cleared, so the offset is `registers[i] * 0x400` (R0 = 2 should give `0x800`, not `0x1000`)
+- CHR A12 inversion has no effect: the loop visits a reordered list of indices but writes `chrBankOffsets[i] = registers[i] * size[i]` for each, so both orders give the same table. Suggested fix: eight 1 KiB windows, R0 → windows 0 and 1 (`bank`, `bank + 1`), R1 → 2 and 3, R2–R5 → 4–7, then XOR the window index with 4 when inversion is on; `read_chr` is then `offsets[addr >> 10] + (addr & 0x3FF)` with no mode check
+- `update_bank_offsets` is never called, so at power-on every window points to offset 0 (`$E000` would read bank 0, not 31)
+- `set_prg_bank_offsets` switches on the member `bankControl.prgBankMode` but reads registers from the `_bankControl` parameter; the helpers could drop their parameters and use the members directly, and a `bool` reads better as `if` than `switch`
+- Linux CI will fail: GCC `-Wshadow -Werror` rejects the constructor parameter `cartridge` shadowing the member `cartridge` (`mmc3.hpp:10`, present since the first `Mmc3` commit); rename the parameter or the member
+- Add build and test scripts for every configuration through the `CMakePresets.json` presets, possibly as CMake workflow presets
