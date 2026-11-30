@@ -7,15 +7,17 @@
 namespace mesia {
     class Mmc3 {
         public:
-            explicit Mmc3(const Cartridge& cartridge) :
-                cartridge(cartridge),
+            explicit Mmc3(const Cartridge& _cartridge) :
+                cartridge(_cartridge),
                 bankControl(),
                 prgBankOffsets{},
                 chrBankOffsets{},
                 irq(),
                 horizontalMirroring(false),
                 prgRamEnabled(false),
-                prgRamWriteProtected(false) { };
+                prgRamWriteProtected(false) {
+                    update_bank_offsets(bankControl, prgBankOffsets, chrBankOffsets);
+                };
             ~Mmc3() = default;
             void write(uint16_t address, uint8_t value);
             uint8_t read_prg(uint16_t cpu_address) const;
@@ -50,13 +52,13 @@ namespace mesia {
 
             const Cartridge& cartridge;
             BankControl bankControl; // Control registers for MMC3
-            std::array<uint16_t, 4> prgBankOffsets; /* Bank Offsets for the selected PRG banks
+            std::array<uint32_t, 4> prgBankOffsets; /* Bank Offsets for the selected PRG banks
                                                     (index * 0x2000 = address offset)
                                                     prgBankOffsets[0] = $8000-$9FFF
                                                     prgBankOffsets[1] = $A000-$BFFF
                                                     prgBankOffsets[2] = $C000-$DFFF
                                                     prgBankOffsets[3] = $E000-$FFFF */
-            std::array<uint16_t, 6> chrBankOffsets; /* Offsets for the selected CHR banks
+            std::array<uint32_t, 6> chrBankOffsets; /* Offsets for the selected CHR banks
                                                     (offset is not fixed size due to 1kb and 2kb banks)
                                                     CHR Map Mode 0: (A12 inversion = 0)
                                                         chrBankOffsets[0] = $0000-$07FF
@@ -79,8 +81,8 @@ namespace mesia {
 
             // Add methods and members for MMC3 functionality here
             uint8_t get_bank_data_mask(uint8_t _bankSelect);
-            void set_prg_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 4>& _prgBankOffsets);
-            void set_chr_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 6>& _chrBankOffsets);
-            void update_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 4>& _prgBankOffsets, std::array<uint16_t, 6>& _chrBankOffsets);
+            void set_prg_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 4>& _prgBankOffsets);
+            void set_chr_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 6>& _chrBankOffsets);
+            void update_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 4>& _prgBankOffsets, std::array<uint32_t, 6>& _chrBankOffsets);
     };
 } // namespace mesia

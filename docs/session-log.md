@@ -336,3 +336,26 @@ Three sections per session: done, exact next step, unresolved. One bullet per it
 - `set_prg_bank_offsets` switches on the member `bankControl.prgBankMode` but reads registers from the `_bankControl` parameter; the helpers could drop their parameters and use the members directly, and a `bool` reads better as `if` than `switch`
 - Linux CI will fail: GCC `-Wshadow -Werror` rejects the constructor parameter `cartridge` shadowing the member `cartridge` (`mmc3.hpp:10`, present since the first `Mmc3` commit); rename the parameter or the member
 - Add build and test scripts for every configuration through the `CMakePresets.json` presets, possibly as CMake workflow presets
+
+## 2026-11-29 (later, MMC3 bank offset fixes)
+
+**Done**
+- PRG and CHR offset arrays are `uint32_t`
+- Bank data writes mask to the ROM size as well as the register width: `0x7E` for R0/R1, `0x7F` for R2–R5, `0x1F` for R6/R7 (unconnected address lines on a 256 KiB PRG / 128 KiB CHR board)
+- CHR offsets are `register × 0x400` for every register, and A12 inversion now reorders the slots (R2–R5, R0, R1 in mode 1)
+- `update_bank_offsets` runs in the constructor and after every `$8000`/`$8001` write
+- The PRG helper reads `prgBankMode` from its parameter, using `if`/`else` instead of `switch` on a `bool`
+- The constructor parameter is `_cartridge`, so GCC `-Wshadow` passes; `mmc3.cpp` compiles clean with the CI GCC flags
+- Windows Debug builds clean; the 6 existing tests pass
+
+**Next**
+- In `tests/core/mmc3_test.cpp`, write the synthetic PRG/CHR helper (byte 0 of each bank is its bank number, the rest `bank ^ (offset & 0xFF)`) and a failing power-on test: `read_prg(0xC000)` returns 30 and `read_prg(0xE000)` returns 31
+- Then implement `read_prg` as `cartridge PRG[prgBankOffsets[(address >> 13) & 3] + (address & 0x1FFF)]` and make it pass
+
+**Unresolved**
+- PRG mode is inverted: `if (prgBankMode)` puts R6 at `$8000` and bank 30 at `$C000`, but mode 1 is `$8000` = bank 30, `$C000` = R6 (the earlier `switch` had it right). The power-on test at `$C000` will catch it
+- With six CHR slots of mixed size, `read_chr` must check A12 inversion to turn a PPU address into a slot; eight 1 KiB windows would avoid that (decide when implementing `read_chr`)
+- The fixed banks are hard-coded as 30 and 31; `(0x3E & 0x1F)` and `(0x3F & 0x1F)` would show where they come from
+- The `prgBankOffsets` comment still says "index * 0x2000 = address offset", but the array now holds byte offsets
+- The helpers take members as parameters (`_bankControl`, `_prgBankOffsets`); as member functions they could use the members directly
+- Add build and test scripts for every configuration through the `CMakePresets.json` presets, possibly as CMake workflow presets

@@ -10,43 +10,40 @@ namespace mesia {
         switch(_bankSelect) {
             case 0:
             case 1:
-                mask = 0xFE; // For CHR banks, only the upper 7 bits are used
+                mask = 0x7E; // For R0 and R1, bits 1 through 7 are used.
                 break;
             case 6:
             case 7:
-                mask = 0x3F; // For PRG banks, the 2 upper bits are unused
+                mask = 0x1F; // For PRG banks, the 2 upper bits are unused in general. The next bit is ignored for 256kb PRGs like Crystalis.
                 break;
             default:
-                mask = 0xFF; // For other registers, all 8 bits are used
+                mask = 0x7F; // For other registers, the first 7 bits are used
         }
         return mask;
     }
 
-    void Mmc3::set_prg_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 4>& _prgBankOffsets) {
+    void Mmc3::set_prg_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 4>& _prgBankOffsets) {
         // Set the PRG bank offsets based on the bank select and value
-        switch(bankControl.prgBankMode) {
-            case false:
+        if(_bankControl.prgBankMode) {
                 _prgBankOffsets[0] = _bankControl.registers[6] * 0x2000; // Points to R6 bank
-                _prgBankOffsets[2] = static_cast<uint16_t>(30 * 0x2000); // Points to (-2) bank
-                break;
-            case true:
-                _prgBankOffsets[0] = static_cast<uint16_t>(30 * 0x2000); // Points to (-2) bank
+                _prgBankOffsets[2] = static_cast<uint32_t>(30 * 0x2000); // Points to (-2) bank
+        } else {
+                _prgBankOffsets[0] = static_cast<uint32_t>(30 * 0x2000); // Points to (-2) bank
                 _prgBankOffsets[2] = _bankControl.registers[6] * 0x2000; // Points to R6 bank
-                break;
         }
         _prgBankOffsets[1] = _bankControl.registers[7] * 0x2000; // Points to R7 bank
-        _prgBankOffsets[3] = static_cast<uint16_t>(31 * 0x2000); // Points to (-1) bank
+        _prgBankOffsets[3] = static_cast<uint32_t>(31 * 0x2000); // Points to (-1) bank
     }
 
-    void Mmc3::set_chr_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 6>& _chrBankOffsets) {
-        std::array<uint16_t, 6> register_bank_size = {0x800, 0x800, 0x400, 0x400, 0x400, 0x400};
+    void Mmc3::set_chr_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 6>& _chrBankOffsets) {
         std::array<uint16_t, 6> register_order = _bankControl.chrA12Inversion ? std::array<uint16_t, 6>{2, 3, 4, 5, 0, 1} : std::array<uint16_t, 6>{0, 1, 2, 3, 4, 5};
+        size_t i_reg = 0;
         for (const auto& i : register_order) {
-            _chrBankOffsets[i] = _bankControl.registers[i] * register_bank_size[i];
+            _chrBankOffsets[i_reg++] = static_cast<uint32_t>(_bankControl.registers[i] * 0x400);
         }
     }
 
-    void Mmc3::update_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint16_t, 4>& _prgBankOffsets, std::array<uint16_t, 6>& _chrBankOffsets) {
+    void Mmc3::update_bank_offsets(const struct Mmc3::BankControl& _bankControl, std::array<uint32_t, 4>& _prgBankOffsets, std::array<uint32_t, 6>& _chrBankOffsets) {
         set_prg_bank_offsets(_bankControl, _prgBankOffsets);
         set_chr_bank_offsets(_bankControl, _chrBankOffsets);
     }
@@ -60,10 +57,12 @@ namespace mesia {
                 bankControl.bankSelect = value & 0x07;
                 bankControl.prgBankMode = (value & 0x40) != 0;
                 bankControl.chrA12Inversion = (value & 0x80) != 0;
+                update_bank_offsets(bankControl, prgBankOffsets, chrBankOffsets);
                 break;
             case 0x8001:
                 // Handle bank data register
                 bankControl.registers[bankControl.bankSelect] = value & get_bank_data_mask(bankControl.bankSelect);
+                update_bank_offsets(bankControl, prgBankOffsets, chrBankOffsets);
                 break;
             case 0xA000:
                 // Handle mirroring control register
